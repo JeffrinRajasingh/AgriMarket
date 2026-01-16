@@ -1,0 +1,882 @@
+// backend/server.js
+require("dotenv").config();
+const express = require("express");
+const mongoose = require("mongoose");
+const cors = require("cors");
+const path = require("path");
+const fs = require("fs");
+const multer = require("multer");
+
+const app = express();
+
+/* -------------------------- Middleware & Static -------------------------- */
+app.use(cors());
+app.use(express.json());
+
+const UPLOAD_DIR = path.join(__dirname, "uploads");
+if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+app.use("/uploads", express.static(UPLOAD_DIR));
+
+/* -------------------------------- Config -------------------------------- */
+const PORT = process.env.PORT || 5000;
+const MONGO_URI = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/Farmer";
+
+/* ------------------------------- DB Connect ----------------------------- */
+mongoose
+  .connect(MONGO_URI, { autoIndex: true })
+  .then(() => console.log("✅ MongoDB connected"))
+  .catch((err) => {
+    console.error("❌ MongoDB connection error:", err.message);
+    process.exit(1);
+  });
+
+/* -------------------------------- Models -------------------------------- */
+// Users (collection: users)
+const userSchema = new mongoose.Schema(
+  {
+    email: { type: String, unique: true, required: true, trim: true },
+    password: { type: String, required: true }, // plaintext for parity with your current app
+    role: { type: String, enum: ["farmer", "buyer"], required: true },
+  },
+  { timestamps: true }
+);
+const User = mongoose.model("User", userSchema, "users");
+
+// FarmerDashboard (collection: FarmerDashboard)
+const farmerDashboardSchema = new mongoose.Schema(
+  {
+    email: { type: String, required: true, unique: true },
+    totalListings: { type: Number, default: 0 },
+    activeListings: { type: Number, default: 0 },
+    soldListings: { type: Number, default: 0 }, // units sold
+    orders: { type: Number, default: 0 }, // distinct orders count (per farmer)
+    revenue: { type: Number, default: 0 },
+    profileViews: { type: Number, default: 0 },
+    averageRating: { type: Number, default: 0 },
+    topProduct: { type: String, default: "N/A" },
+    recentActivities: [
+      {
+        action: String,
+        productName: String,
+        orderId: String,
+        timestamp: { type: Date, default: Date.now },
+      },
+    ],
+  },
+  { timestamps: true }
+);
+const FarmerDashboard = mongoose.model(
+  "FarmerDashboard",
+  farmerDashboardSchema,
+  "FarmerDashboard"
+);
+
+// BuyerDashboard (collection: BuyerDashboard)
+const buyerDashboardSchema = new mongoose.Schema(
+  {
+    email: { type: String, required: true, unique: true },
+    wishlistCount: { type: Number, default: 0 },
+  },
+  { timestamps: true }
+);
+const BuyerDashboard = mongoose.model(
+  "BuyerDashboard",
+  buyerDashboardSchema,
+  "BuyerDashboard"
+);
+
+// Products (collection: Products)
+const productSchema = new mongoose.Schema(
+  {
+    email: { type: String, required: true, index: true }, // farmer's email
+    name: { type: String, required: true, trim: true },
+    category: { type: String, required: true },
+    unit: { type: String, required: true }, // e.g., Kg, Litre
+    pricePerUnit: { type: Number, required: true, min: 0 },
+    quantity: { type: Number, required: true, min: 0 },
+    description: { type: String, default: "" },
+    imageUrl: { type: String, default: "" },
+    imageFileName: { type: String, default: "" },
+    isActive: { type: Boolean, default: true },
+  },
+  { timestamps: true }
+);
+const Product = mongoose.model("Product", productSchema, "Products");
+
+// Cart (collection: Carts)
+const cartSchema = new mongoose.Schema(
+  {
+    buyerEmail: { type: String, required: true, unique: true },
+    items: [
+      {
+        productId: { type: mongoose.Schema.Types.ObjectId, ref: "Product", required: true },
+        quantity: { type: Number, default: 1, min: 1 },
+        farmerEmail: { type: String, required: true }, // denormalized for quick crediting
+      },
+    ],
+  },
+  { timestamps: true }
+);
+const Cart = mongoose.model("Cart", cartSchema, "Carts");
+
+// Orders (collection: Orders)
+const orderItemSchema = new mongoose.Schema(
+  {
+    productId: { type: mongoose.Schema.Types.ObjectId, ref: "Product" },
+    name: String,
+    unit: String,
+    pricePerUnit: Number,
+    quantity: Number,
+    imageUrl: String,
+    farmerEmail: String,
+  },
+  { _id: false }
+);
+
+const orderSchema = new mongoose.Schema(
+  {
+    buyerEmail: { type: String, required: true },
+    items: [orderItemSchema],
+    totalAmount: { type: Number, required: true },
+  },
+  { timestamps: true }
+);
+const Order = mongoose.model("Order", orderSchema, "Orders");
+
+// === Profile (collection: Profiles) ===
+const profileSchema = new mongoose.Schema(
+  {
+    email: { type: String, required: true, unique: true, index: true },
+
+    fullName: { type: String, default: "" },
+    phone: { type: String, default: "" },
+
+    avatarUrl: { type: String, default: "" },
+    avatarFileName: { type: String, default: "" },
+
+    address: {
+      line1: { type: String, default: "" },
+      line2: { type: String, default: "" },
+      city:  { type: String, default: "" },
+      state: { type: String, default: "" },
+      pincode:{ type: String, default: "" },
+    },
+
+    // Role-specific sections
+    buyer: {
+      preferredPaymentMethod: { type: String, default: "" },
+      notes: { type: String, default: "" },
+    },
+    farmer: {
+      farmName: { type: String, default: "" },
+      farmLocation: { type: String, default: "" },
+      certifications: [{ type: String }],
+      upiId: { type: String, default: "" },
+      bankAccountLast4: { type: String, default: "" },
+      about: { type: String, default: "" },
+    },
+  },
+  { timestamps: true }
+);
+const Profile = mongoose.model("Profile", profileSchema, "Profiles");
+
+/* ------------------------------ File Upload ------------------------------ */
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname) || "";
+    const base = path
+      .basename(file.originalname, ext)
+      .toLowerCase()
+      .replace(/\s+/g, "-")
+      .replace(/[^a-z0-9\-]/g, "");
+    cb(null, `${base}-${Date.now()}${ext}`);
+  },
+});
+const upload = multer({ storage });
+
+/* --------------------------------- Routes -------------------------------- */
+// Health
+app.get("/health", (_req, res) => res.json({ ok: true }));
+
+/* ------------------------------- Auth Flow ------------------------------- */
+app.post("/signup", async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim();
+    const password = String(req.body.password || "");
+    const role = String(req.body.role || "").toLowerCase();
+    if (!email || !password || !role)
+      return res.status(400).json({ success: false, message: "Missing fields" });
+
+    if (await User.findOne({ email }))
+      return res.json({ success: false, message: "Email already registered" });
+
+    await User.create({ email, password, role });
+
+    if (role === "farmer") await FarmerDashboard.updateOne({ email }, {}, { upsert: true });
+    if (role === "buyer") await BuyerDashboard.updateOne({ email }, {}, { upsert: true });
+
+    // ✅ Ensure a Profile doc exists for this user (so UI can prefill from server)
+    await Profile.updateOne(
+      { email },
+      {
+        $setOnInsert: {
+          email,
+          buyer:  role === "buyer"  ? {} : undefined,
+          farmer: role === "farmer" ? {} : undefined,
+        },
+      },
+      { upsert: true }
+    );
+
+    res.json({ success: true });
+  } catch (e) {
+    console.error("Signup error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+app.post("/login", async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim();
+    const password = String(req.body.password || "");
+    const role = String(req.body.role || "").toLowerCase();
+    if (!email || !password || !role)
+      return res.status(400).json({ success: false, message: "Missing fields" });
+
+    const user = await User.findOne({ email, password, role });
+    if (!user) return res.json({ success: false, message: "Invalid credentials" });
+
+    if (user.role === "buyer") await BuyerDashboard.updateOne({ email }, {}, { upsert: true });
+
+    res.json({ success: true, role: user.role, email: user.email });
+  } catch (e) {
+    console.error("Login error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+/* --------------------------- Buyer Dashboard ----------------------------- */
+app.get("/buyer/:email", async (req, res) => {
+  try {
+    const email = String(req.params.email || "").trim();
+    if (!email) return res.status(400).json({ success: false, message: "email required" });
+
+    let dash = await BuyerDashboard.findOne({ email });
+    if (!dash) dash = await BuyerDashboard.create({ email });
+    res.json({ success: true, dashboard: dash });
+  } catch (e) {
+    console.error("Buyer dashboard fetch error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+/* --------------------------- Farmer Dashboard ---------------------------- */
+app.get("/farmer/:email", async (req, res) => {
+  try {
+    const email = String(req.params.email || "").trim();
+    let dash = await FarmerDashboard.findOne({ email });
+    if (!dash) dash = await FarmerDashboard.create({ email });
+    res.json({ success: true, dashboard: dash });
+  } catch (e) {
+    console.error("Farmer dashboard fetch error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// Live metrics for the farmer
+app.get("/farmer/metrics", async (req, res) => {
+  try {
+    const email = String(req.query.email || "").trim();
+    if (!email) return res.status(400).json({ success: false, message: "email required" });
+
+    const products = await Product.find({ email }).lean();
+    const totalListings = products.length;
+    const activeListings = products.filter((p) => p.isActive).length;
+
+    const agg = await Order.aggregate([
+      { $match: { "items.farmerEmail": email } },
+      { $unwind: "$items" },
+      { $match: { "items.farmerEmail": email } },
+      {
+        $group: {
+          _id: "$_id",
+          revenuePerOrder: { $sum: { $multiply: ["$items.pricePerUnit", "$items.quantity"] } },
+          unitsPerOrder: { $sum: "$items.quantity" },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalOrders: { $sum: 1 },
+          revenue: { $sum: "$revenuePerOrder" },
+          soldListings: { $sum: "$unitsPerOrder" },
+        },
+      },
+    ]);
+
+    const topAgg = await Order.aggregate([
+      { $match: { "items.farmerEmail": email } },
+      { $unwind: "$items" },
+      { $match: { "items.farmerEmail": email } },
+      { $group: { _id: "$items.name", qty: { $sum: "$items.quantity" } } },
+      { $sort: { qty: -1 } },
+      { $limit: 1 },
+    ]);
+
+    const t = agg[0] || {};
+    res.json({
+      success: true,
+      email,
+      totalListings,
+      activeListings,
+      totalOrders: t.totalOrders || 0,
+      revenue: t.revenue || 0,
+      soldListings: t.soldListings || 0,
+      topProduct: topAgg[0]?._id || "N/A",
+    });
+  } catch (err) {
+    console.error("Metrics error:", err);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+/* -------------------------------- Products ------------------------------- */
+
+// CREATE product
+app.post("/products", upload.single("image"), async (req, res) => {
+  try {
+    const {
+      email = "",
+      name = "",
+      category = "",
+      unit = "",
+      pricePerUnit = "",
+      quantity = "",
+      description = "",
+    } = req.body;
+
+    if (!email || !name || !category || !unit || pricePerUnit === "" || quantity === "") {
+      if (req.file) fs.unlink(path.join(UPLOAD_DIR, req.file.filename), () => {});
+      return res.status(400).json({ success: false, message: "Missing required fields" });
+    }
+
+    const priceNum = Number(pricePerUnit);
+    const qtyNum = Number(quantity);
+    if (Number.isNaN(priceNum) || Number.isNaN(qtyNum) || priceNum < 0 || qtyNum < 0) {
+      if (req.file) fs.unlink(path.join(UPLOAD_DIR, req.file.filename), () => {});
+      return res.status(400).json({ success: false, message: "Invalid price or quantity" });
+    }
+
+    const imageFileName = req.file ? req.file.filename : "";
+    const imageUrl = imageFileName ? `/uploads/${imageFileName}` : "";
+
+    const product = await Product.create({
+      email,
+      name,
+      category,
+      unit,
+      pricePerUnit: priceNum,
+      quantity: qtyNum,
+      description,
+      imageUrl,
+      imageFileName,
+      isActive: true,
+    });
+
+    // dashboard counters
+    await FarmerDashboard.updateOne(
+      { email },
+      {
+        $inc: { totalListings: 1, activeListings: 1 },
+        $push: {
+          recentActivities: {
+            action: "New Listing",
+            productName: name,
+            orderId: "",
+            timestamp: new Date(),
+          },
+        },
+      },
+      { upsert: true }
+    );
+
+    res.json({ success: true, product });
+  } catch (e) {
+    console.error("Create product error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// READ list
+app.get("/products", async (req, res) => {
+  try {
+    const { email, onlyActive } = req.query;
+    const q = {};
+    if (email) q.email = email;
+    if (onlyActive === "true") q.isActive = true;
+    const products = await Product.find(q).sort({ createdAt: -1 });
+    res.json({ success: true, products });
+  } catch (e) {
+    console.error("List products error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// READ single
+app.get("/products/:id", async (req, res) => {
+  try {
+    const p = await Product.findById(req.params.id);
+    if (!p) return res.status(404).json({ success: false, message: "Not found" });
+    res.json({ success: true, product: p });
+  } catch (e) {
+    console.error("Get product error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// UPDATE (price, quantity, isActive, etc.)
+app.put("/products/:id", async (req, res) => {
+  try {
+    const id = req.params.id;
+    const patch = req.body || {};
+
+    // Validate numeric fields if provided
+    if (patch.pricePerUnit !== undefined) {
+      const v = Number(patch.pricePerUnit);
+      if (Number.isNaN(v) || v < 0) {
+        return res.status(400).json({ success: false, message: "Invalid pricePerUnit" });
+      }
+      patch.pricePerUnit = v;
+    }
+    if (patch.quantity !== undefined) {
+      const q = Number(patch.quantity);
+      if (Number.isNaN(q) || q < 0) {
+        return res.status(400).json({ success: false, message: "Invalid quantity" });
+      }
+      patch.quantity = q;
+      // optional auto-activate/deactivate based on stock
+      if (q === 0) patch.isActive = false;
+    }
+
+    const existing = await Product.findById(id);
+    if (!existing) return res.status(404).json({ success: false, message: "Not found" });
+
+    const wasActive = !!existing.isActive;
+
+    // Apply update
+    Object.assign(existing, patch);
+    const product = await existing.save();
+
+    // Maintain dashboard.activeListings when isActive flips
+    if (patch.isActive !== undefined) {
+      const nowActive = !!product.isActive;
+      if (wasActive !== nowActive) {
+        await FarmerDashboard.updateOne(
+          { email: product.email },
+          { $inc: { activeListings: nowActive ? 1 : -1 } },
+          { upsert: true }
+        );
+      }
+    }
+
+    res.json({ success: true, product });
+  } catch (e) {
+    console.error("Update product error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// "DELETE" = deactivate listing (keeps record)
+app.delete("/products/:id", async (req, res) => {
+  try {
+    const p = await Product.findById(req.params.id);
+    if (!p) return res.status(404).json({ success: false, message: "Not found" });
+
+    if (p.isActive) {
+      p.isActive = false;
+      await p.save();
+
+      await FarmerDashboard.updateOne(
+        { email: p.email },
+        {
+          $inc: { activeListings: -1 },
+          $push: {
+            recentActivities: {
+              action: "Listing Deactivated",
+              productName: p.name,
+              orderId: "",
+              timestamp: new Date(),
+            },
+          },
+        },
+        { upsert: true }
+      );
+    }
+    res.json({ success: true });
+  } catch (e) {
+    console.error("Delete product error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+/* ---------------------------------- Cart --------------------------------- */
+// Add item to cart
+app.post("/cart/add", async (req, res) => {
+  try {
+    const { buyerEmail, productId, quantity = 1 } = req.body;
+    if (!buyerEmail || !productId)
+      return res.json({ success: false, message: "Missing buyerEmail or productId" });
+
+    const product = await Product.findById(productId);
+    if (!product) return res.json({ success: false, message: "Product not found" });
+
+    const q = Math.max(1, Number(quantity || 1));
+    const cart = await Cart.findOneAndUpdate(
+      { buyerEmail },
+      { $setOnInsert: { buyerEmail, items: [] } },
+      { new: true, upsert: true }
+    );
+
+    const idx = cart.items.findIndex((i) => String(i.productId) === String(productId));
+    if (idx >= 0) {
+      cart.items[idx].quantity += q;
+    } else {
+      cart.items.push({
+        productId,
+        quantity: q,
+        farmerEmail: product.email,
+      });
+    }
+
+    await cart.save();
+    res.json({ success: true, cart });
+  } catch (e) {
+    console.error("Cart add error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+app.get("/cart", async (req, res) => {
+  try {
+    const buyerEmail = String(req.query.buyerEmail || "").trim();
+    if (!buyerEmail) return res.json({ success: false, message: "buyerEmail required" });
+    const cart = await Cart.findOne({ buyerEmail }).populate("items.productId");
+    res.json({ success: true, cart: cart || { buyerEmail, items: [] } });
+  } catch (e) {
+    console.error("Cart get error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+app.post("/cart/remove", async (req, res) => {
+  try {
+    const { buyerEmail, productId } = req.body;
+    if (!buyerEmail || !productId)
+      return res.json({ success: false, message: "Missing fields" });
+    await Cart.updateOne({ buyerEmail }, { $pull: { items: { productId } } });
+    res.json({ success: true });
+  } catch (e) {
+    console.error("Cart remove error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+app.post("/cart/clear", async (req, res) => {
+  try {
+    const { buyerEmail } = req.body;
+    await Cart.updateOne({ buyerEmail }, { $set: { items: [] } });
+    res.json({ success: true });
+  } catch (e) {
+    console.error("Cart clear error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+/* --------------------------------- Orders -------------------------------- */
+app.post("/orders", async (req, res) => {
+  try {
+    const { buyerEmail, items } = req.body;
+    if (!buyerEmail || !Array.isArray(items) || items.length === 0) {
+      return res.json({ success: false, message: "Invalid order data" });
+    }
+
+    const ids = items.map((i) => i.productId);
+    const products = await Product.find({ _id: { $in: ids }, isActive: true });
+
+    let total = 0;
+    const orderItems = [];
+    const farmerTotals = {}; // { [farmerEmail]: { revenue, sold } }
+
+    for (const it of items) {
+      const p = products.find((pr) => String(pr._id) === String(it.productId));
+      if (!p) continue;
+
+      const qty = Math.max(1, Number(it.quantity || 1));
+      const price = Number(p.pricePerUnit);
+      const subtotal = price * qty;
+
+      total += subtotal;
+      orderItems.push({
+        productId: p._id,
+        name: p.name,
+        unit: p.unit,
+        pricePerUnit: price, // snapshot price at checkout
+        quantity: qty,
+        imageUrl: p.imageUrl,
+        farmerEmail: p.email,
+      });
+
+      if (!farmerTotals[p.email]) farmerTotals[p.email] = { revenue: 0, sold: 0 };
+      farmerTotals[p.email].revenue += subtotal;
+      farmerTotals[p.email].sold += qty;
+    }
+
+    if (orderItems.length === 0) {
+      return res.json({ success: false, message: "No valid items" });
+    }
+
+    const order = await Order.create({
+      buyerEmail,
+      items: orderItems,
+      totalAmount: total,
+    });
+
+    // Credit farmers immediately + log activity
+    await Promise.all(
+      Object.entries(farmerTotals).map(([email, stats]) =>
+        FarmerDashboard.updateOne(
+          { email },
+          {
+            $inc: {
+              revenue: stats.revenue,
+              soldListings: stats.sold,
+              orders: 1,
+            },
+            $push: {
+              recentActivities: {
+                action: "New Order (Revenue Credited)",
+                productName: "Multiple Items",
+                orderId: String(order._id),
+                timestamp: new Date(),
+              },
+            },
+          },
+          { upsert: true }
+        )
+      )
+    );
+
+    // Decrement inventory and auto-deactivate at zero
+    await Promise.all(
+      orderItems.map(async (oi) => {
+        const prod = await Product.findById(oi.productId).lean();
+        if (!prod) return;
+        const newQty = Math.max((prod.quantity || 0) - oi.quantity, 0);
+        const update = { quantity: newQty };
+        if (newQty === 0) update.isActive = false;
+
+        await Product.updateOne({ _id: oi.productId }, { $set: update });
+
+        // optional: log stock change in farmer activity
+        await FarmerDashboard.updateOne(
+          { email: prod.email },
+          {
+            $push: {
+              recentActivities: {
+                action:
+                  newQty === 0
+                    ? `Stock Depleted for ${prod.name}`
+                    : `Quantity Updated (${prod.name}: ${newQty} left)`,
+                productName: prod.name,
+                orderId: String(order._id),
+                timestamp: new Date(),
+              },
+            },
+          }
+        );
+      })
+    );
+
+    // optional: clear the buyer's cart here
+    // await Cart.findOneAndUpdate({ buyerEmail }, { $set: { items: [] } });
+
+    res.json({ success: true, order });
+  } catch (e) {
+    console.error("Order creation error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// List orders for a buyer
+app.get("/orders", async (req, res) => {
+  try {
+    const buyerEmail = String(req.query.buyerEmail || "").trim();
+    if (!buyerEmail)
+      return res.status(400).json({ success: false, message: "buyerEmail required" });
+    const orders = await Order.find({ buyerEmail }).sort({ createdAt: -1 });
+    res.json({ success: true, orders });
+  } catch (e) {
+    console.error("List orders error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// Farmer-specific orders view
+app.get("/farmer/orders", async (req, res) => {
+  try {
+    const email = String(req.query.email || "").trim();
+    if (!email) return res.status(400).json({ success: false, message: "email required" });
+
+    const raw = await Order.find({ "items.farmerEmail": email })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const orders = raw.map((o) => {
+      const items = (o.items || []).filter((it) => it.farmerEmail === email);
+      const totalForFarmer = items.reduce(
+        (sum, it) => sum + Number(it.pricePerUnit || 0) * Number(it.quantity || 0),
+        0
+      );
+      return {
+        _id: o._id,
+        buyerEmail: o.buyerEmail,
+        createdAt: o.createdAt,
+        items: items.map((it) => ({
+          name: it.name,
+          unit: it.unit,
+          quantity: it.quantity,
+          pricePerUnit: it.pricePerUnit,
+          imageUrl: it.imageUrl,
+        })),
+        totalForFarmer,
+      };
+    });
+
+    res.json({ success: true, orders });
+  } catch (e) {
+    console.error("Farmer orders error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+/* ------------------------------- Profile API ----------------------------- */
+// GET profile (auto-create empty doc if not present)
+// GET profile (create only if completely missing)
+app.get("/profile/:email", async (req, res) => {
+  try {
+    const email = String(req.params.email || "").trim();
+    if (!email)
+      return res.status(400).json({ success: false, message: "email required" });
+
+    // Find profile (don't overwrite)
+    let profile = await Profile.findOne({ email });
+
+    if (!profile) {
+      profile = await Profile.create({ email });
+    }
+
+    // Check completeness
+    const hasAllFields =
+      !!profile.fullName &&
+      !!profile.phone &&
+      !!profile.address?.line1 &&
+      !!profile.address?.city &&
+      !!profile.address?.state &&
+      !!profile.address?.pincode &&
+      (
+        (profile.buyer?.preferredPaymentMethod && profile.buyer?.notes) ||
+        (profile.farmer?.farmName && profile.farmer?.farmLocation)
+      );
+
+    res.json({ success: true, profile, hasAllFields });
+  } catch (e) {
+    console.error("GET /profile error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// PUT profile (partial updates allowed)
+app.put("/profile/:email", async (req, res) => {
+  try {
+    const email = String(req.params.email || "").trim();
+    if (!email) return res.status(400).json({ success: false, message: "email required" });
+
+    const payload = {};
+    const { fullName, phone, address, buyer, farmer, avatarUrl } = req.body || {};
+
+    if (typeof fullName === "string") payload.fullName = fullName;
+    if (typeof phone === "string") payload.phone = phone;
+    if (typeof avatarUrl === "string") payload.avatarUrl = avatarUrl;
+
+    if (address && typeof address === "object") {
+      payload.address = {
+        line1: address.line1 ?? "",
+        line2: address.line2 ?? "",
+        city: address.city ?? "",
+        state: address.state ?? "",
+        pincode: address.pincode ?? "",
+      };
+    }
+    if (buyer && typeof buyer === "object") {
+      payload.buyer = {
+        preferredPaymentMethod: buyer.preferredPaymentMethod ?? "",
+        notes: buyer.notes ?? "",
+      };
+    }
+    if (farmer && typeof farmer === "object") {
+      payload.farmer = {
+        farmName: farmer.farmName ?? "",
+        farmLocation: farmer.farmLocation ?? "",
+        certifications: Array.isArray(farmer.certifications) ? farmer.certifications : [],
+        upiId: farmer.upiId ?? "",
+        bankAccountLast4: farmer.bankAccountLast4 ?? "",
+        about: farmer.about ?? "",
+      };
+    }
+
+    const updated = await Profile.findOneAndUpdate(
+      { email },
+      { $set: payload },
+      { new: true, upsert: true }
+    );
+    res.json({ success: true, profile: updated });
+  } catch (e) {
+    console.error("PUT /profile error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// POST avatar upload (form-data key: "avatar")
+app.post("/profile/:email/avatar", upload.single("avatar"), async (req, res) => {
+  try {
+    const email = String(req.params.email || "").trim();
+    if (!email) return res.status(400).json({ success: false, message: "email required" });
+    if (!req.file) return res.status(400).json({ success: false, message: "No file" });
+
+    const avatarFileName = req.file.filename;
+    const avatarUrl = `/uploads/${avatarFileName}`;
+
+    // Delete old avatar file (best effort)
+    const existing = await Profile.findOne({ email });
+    if (existing?.avatarFileName && existing.avatarFileName !== avatarFileName) {
+      const old = path.join(UPLOAD_DIR, existing.avatarFileName);
+      fs.access(old, fs.constants.F_OK, (err) => { if (!err) fs.unlink(old, () => {}); });
+    }
+
+    const updated = await Profile.findOneAndUpdate(
+      { email },
+      { $set: { avatarUrl, avatarFileName } },
+      { new: true, upsert: true }
+    );
+    res.json({ success: true, profile: updated });
+  } catch (e) {
+    console.error("POST /profile/avatar error:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+/* ------------------------------- Start App ------------------------------- */
+app.listen(PORT, () => {
+  console.log(`✅ Server running on http://localhost:${PORT}`);
+});

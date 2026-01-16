@@ -1,0 +1,19 @@
+[
+  {
+    "email": "buyer1@gmail.com",
+    "ordersPlaced": 3,
+    "pendingDeliveries": 1,
+    "wishlistCount": 4,
+    "lastLogin": { "$date": "2025-10-12T12:00:00Z" },
+    "notifications": [
+      {
+        "title": "Order update",
+        "message": "Your order ORD_20251012_1001 has been confirmed.",
+        "timestamp": { "$date": "2025-10-12T11:30:00Z" },
+        "read": false
+      }
+    ],
+    "createdAt": { "$date": "2025-10-12T12:00:00Z" },
+    "updatedAt": { "$date": "2025-10-12T12:00:00Z" }
+  }
+]

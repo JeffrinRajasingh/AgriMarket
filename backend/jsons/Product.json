@@ -1,0 +1,15 @@
+{
+  "_id": { "$oid": "65301234a8c12345abcd6789" },
+  "email": "farmer@example.com",
+  "name": "Organic Tomatoes",
+  "category": "Vegetables",
+  "unit": "kg",
+  "pricePerUnit": 40,
+  "quantity": 100,
+  "description": "Freshly harvested organic tomatoes grown without pesticides.",
+  "imageUrl": "/uploads/organic-tomatoes-1731454458000.jpg",
+  "imageFileName": "organic-tomatoes-1731454458000.jpg",
+  "isActive": true,
+  "createdAt": { "$date": "2025-10-12T12:30:00Z" },
+  "updatedAt": { "$date": "2025-10-12T12:30:00Z" }
+}

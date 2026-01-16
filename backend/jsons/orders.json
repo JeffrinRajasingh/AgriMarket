@@ -1,0 +1,112 @@
+[
+  {
+    "_id": { "$oid": "670c1111a001234567890001" },
+    "buyerEmail": "jeffrin@gmail.com",
+    "items": [
+      {
+        "productId": { "$oid": "670c1010a001234567890010" },
+        "name": "Mushroom",
+        "unit": "dozen",
+        "pricePerUnit": 45,
+        "quantity": 2,
+        "imageUrl": "/uploads/white-button-mushroom.jpg",
+        "farmerEmail": "durai@gmail.com"
+      },
+      {
+        "productId": { "$oid": "670c1010a001234567890011" },
+        "name": "Organic Tomatoes",
+        "unit": "kg",
+        "pricePerUnit": 40,
+        "quantity": 1,
+        "imageUrl": "/uploads/organic-tomatoes.jpg",
+        "farmerEmail": "durai@gmail.com"
+      }
+    ],
+    "totalAmount": 130,
+    "status": "Delivered",
+    "createdAt": { "$date": "2025-10-14T10:20:00Z" },
+    "updatedAt": { "$date": "2025-10-14T10:25:00Z" },
+    "__v": 0
+  },
+
+  {
+    "_id": { "$oid": "670c1111a001234567890002" },
+    "buyerEmail": "abinaya@gmail.com",
+    "items": [
+      {
+        "productId": { "$oid": "670c1010a001234567890012" },
+        "name": "Bananas",
+        "unit": "bunch",
+        "pricePerUnit": 120,
+        "quantity": 1,
+        "imageUrl": "/uploads/bananas.jpg",
+        "farmerEmail": "arun@gmail.com"
+      },
+      {
+        "productId": { "$oid": "670c1010a001234567890013" },
+        "name": "Carrots",
+        "unit": "kg",
+        "pricePerUnit": 50,
+        "quantity": 3,
+        "imageUrl": "/uploads/carrots.jpg",
+        "farmerEmail": "arun@gmail.com"
+      }
+    ],
+    "totalAmount": 270,
+    "status": "Pending",
+    "createdAt": { "$date": "2025-10-14T09:00:00Z" },
+    "updatedAt": { "$date": "2025-10-14T09:00:00Z" },
+    "__v": 0
+  },
+
+  {
+    "_id": { "$oid": "670c1111a001234567890003" },
+    "buyerEmail": "kavyashree@gmail.com",
+    "items": [
+      {
+        "productId": { "$oid": "670c1010a001234567890014" },
+        "name": "Organic Rice",
+        "unit": "kg",
+        "pricePerUnit": 80,
+        "quantity": 5,
+        "imageUrl": "/uploads/organic-rice.jpg",
+        "farmerEmail": "durai@gmail.com"
+      }
+    ],
+    "totalAmount": 400,
+    "status": "Shipped",
+    "createdAt": { "$date": "2025-10-14T11:10:00Z" },
+    "updatedAt": { "$date": "2025-10-14T11:15:00Z" },
+    "__v": 0
+  },
+
+  {
+    "_id": { "$oid": "670c1111a001234567890004" },
+    "buyerEmail": "gayatri@gmail.com",
+    "items": [
+      {
+        "productId": { "$oid": "670c1010a001234567890015" },
+        "name": "Spinach",
+        "unit": "bunch",
+        "pricePerUnit": 30,
+        "quantity": 4,
+        "imageUrl": "/uploads/spinach.jpg",
+        "farmerEmail": "arun@gmail.com"
+      },
+      {
+        "productId": { "$oid": "670c1010a001234567890016" },
+        "name": "Cucumbers",
+        "unit": "kg",
+        "pricePerUnit": 25,
+        "quantity": 3,
+        "imageUrl": "/uploads/cucumbers.jpg",
+        "farmerEmail": "durai@gmail.com"
+      }
+    ],
+    "totalAmount": 195,
+    "status": "Confirmed",
+    "createdAt": { "$date": "2025-10-14T08:30:00Z" },
+    "updatedAt": { "$date": "2025-10-14T08:35:00Z" },
+    "__v": 0
+  }
+]

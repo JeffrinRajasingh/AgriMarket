@@ -1,0 +1,41 @@
+{
+  "_id": { "$oid": "652c9f21a8c12345abcd6789" },
+  "email": "farmer@example.com",
+  "totalListings": 8,
+  "activeListings": 6,
+  "soldListings": 2,
+  "orders": 48,
+  "rating": 4.7,
+  "profileViews": 256,
+  "revenue": 12400,
+  "topProduct": "Tomatoes",
+  "lastLogin": { "$date": "2025-10-12T10:30:00Z" },
+  "recentActivities": [
+    {
+      "action": "Added new product",
+      "productName": "Organic Mangoes",
+      "timestamp": { "$date": "2025-10-11T09:20:00Z" }
+    },
+    {
+      "action": "Completed order",
+      "orderId": "ORD_20251011_2398",
+      "timestamp": { "$date": "2025-10-11T12:05:00Z" }
+    }
+  ],
+  "notifications": [
+    {
+      "title": "New buyer inquiry",
+      "message": "A buyer has shown interest in your listing: Organic Mangoes.",
+      "timestamp": { "$date": "2025-10-12T07:45:00Z" },
+      "read": false
+    },
+    {
+      "title": "Product performance update",
+      "message": "Your product 'Tomatoes' received 15 new views this week.",
+      "timestamp": { "$date": "2025-10-10T06:15:00Z" },
+      "read": true
+    }
+  ],
+  "createdAt": { "$date": "2025-10-10T09:00:00Z" },
+  "updatedAt": { "$date": "2025-10-12T10:40:00Z" }
+}

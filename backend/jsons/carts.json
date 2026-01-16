@@ -1,0 +1,45 @@
+[
+  {
+    "_id": { "$oid": "6710aaaa000000000000c001" },
+    "buyerEmail": "buyer@example.com",
+    "items": [
+      {
+        "productId": { "$oid": "670bd8b0c35f8b4f12345678" },
+        "name": "Fresh Tomatoes",
+        "unit": "kg",
+        "pricePerUnit": 40,
+        "quantity": 2,
+        "imageUrl": "/uploads/tomatoes-1728865000.jpg",
+        "farmerEmail": "farmer1@agrimarket.com"
+      },
+      {
+        "productId": { "$oid": "670bd8b0c35f8b4f87654321" },
+        "name": "Organic Carrots",
+        "unit": "kg",
+        "pricePerUnit": 50,
+        "quantity": 1,
+        "imageUrl": "/uploads/carrots-1728865050.jpg",
+        "farmerEmail": "farmer2@agrimarket.com"
+      }
+    ],
+    "createdAt": { "$date": "2025-10-14T10:20:00.000Z" },
+    "updatedAt": { "$date": "2025-10-14T10:24:00.000Z" }
+  },
+  {
+    "_id": { "$oid": "6710aaaa000000000000c002" },
+    "buyerEmail": "maria@agrimarket.com",
+    "items": [
+      {
+        "productId": { "$oid": "670bd8b0c35f8b4f11223344" },
+        "name": "Organic Mushrooms",
+        "unit": "packet",
+        "pricePerUnit": 120,
+        "quantity": 3,
+        "imageUrl": "/uploads/mushroom-1728865200.jpg",
+        "farmerEmail": "farmer3@agrimarket.com"
+      }
+    ],
+    "createdAt": { "$date": "2025-10-13T14:58:00.000Z" },
+    "updatedAt": { "$date": "2025-10-13T14:59:00.000Z" }
+  }
+]
